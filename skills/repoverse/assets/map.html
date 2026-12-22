@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RepoVerse — GitHub star atlas</title>
+<style>
+*{box-sizing:border-box}
+body{background:#040611;color:#f2f4ff;margin:0;font:14px/1.5 system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;touch-action:none;cursor:grab}
+nav,form,.row,#tools,footer{display:flex;align-items:center;gap:10px}
+nav,footer,#info,#tools,#toast,aside,#tip{position:fixed}
+nav{inset:0 0 auto;padding:20px 3vw;justify-content:space-between;background:linear-gradient(#030611dc,transparent)}
+.brand{font-size:22px;letter-spacing:-1px;font-weight:700;gap:8px}
+svg{vertical-align:middle}
+input,button,a,select{font:inherit;color:inherit}
+a{text-decoration:none}
+button,a,select,form,aside,#tools,#tip,#toast{border:1px solid #b5bef42c;background:#101426dd;backdrop-filter:blur(18px);border-radius:12px}
+button,a,select{padding:9px 14px;cursor:pointer;white-space:nowrap}
+button:hover,a:hover,select:hover{background:#2c3150}
+form{padding:4px 5px 4px 16px;width:min(42vw,530px)}
+input{background:none;border:0;outline:none;min-width:0;width:100%;padding:7px 0}
+form:focus-within{border-color:#ac9eff}
+#go{background:#bdacff;color:#120f28;font-weight:650;padding:8px 19px;border-radius:8px}
+#info{left:3vw;top:115px;pointer-events:none;max-width:66vw;text-shadow:0 2px 6px black}
+small,footer,#tip,#toast,#detail{font:12px/1.6 ui-monospace,Consolas,monospace;color:#acb7d2}
+small{letter-spacing:2px;color:#c5b6ff}
+h1{font-size:clamp(25px,3vw,50px);letter-spacing:-.05em;margin:3px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#stats{color:#ccd2e5}
+#tools{bottom:76px;left:50%;transform:translateX(-50%);padding:4px;gap:0}
+#tools button,aside button{background:none;border:0}
+#tools button:hover,aside button:hover{background:#ffffff18}
+footer{bottom:0;width:100%;padding:16px 3vw;justify-content:space-between;border-top:1px solid #ffffff17;background:#060916cc}
+#legend{display:flex;gap:16px;overflow:hidden}
+i{display:inline-block;border-radius:50%;width:8px;height:8px;margin-right:6px}
+aside{top:92px;right:3vw;bottom:66px;width:min(365px,94vw);padding:20px;overflow:auto;overflow-wrap:anywhere}
+aside .row{justify-content:space-between}
+aside input{border-bottom:1px solid #ffffff24;margin:12px 0}
+#list button{display:block;text-align:left;width:100%;padding:7px;white-space:normal;overflow-wrap:anywhere;font:13px/1.5 monospace}
+#detail{font-size:14px;white-space:pre-wrap}
+#detail a{display:inline-block;margin:14px 0;color:white}
+h2{margin:8px 0}
+#toast{bottom:142px;left:50%;transform:translateX(-50%);padding:10px 18px;color:white;max-width:85vw}
+#tip{pointer-events:none;padding:6px 10px;max-width:260px;overflow-wrap:anywhere}
+[hidden]{display:none!important}
+@media(max-width:760px){
+nav{flex-wrap:wrap;padding:10px 4vw;gap:8px}form{order:3;width:100%}
+#info{top:128px;left:4vw;max-width:90vw}aside{top:118px;bottom:10px}
+#tools{bottom:54px}#tools button{padding:10px 9px;font-size:12px}
+footer{padding:9px 4vw}footer>span{display:none}#legend{gap:9px;white-space:nowrap}
+.brand{font-size:19px}nav a,nav button{padding:7px 10px}
+}
+</style>
+<canvas></canvas>
+<nav>
+<div class="row brand"><svg width="36" height="36" viewBox="0 0 40 40"><circle cx="20" cy="20" r="12" fill="#b49afa"/><ellipse cx="20" cy="20" rx="20" ry="5" fill="none" stroke="#f1ecff" stroke-width="2" transform="rotate(-34 20 20)"/><circle cx="32" cy="5" r="2" fill="white"/></svg>RepoVerse</div>
+<form><svg width="22" height="20" viewBox="0 0 22 20" stroke="#a5aac6" fill="none" stroke-width="2"><circle cx="9" cy="8" r="6"/><path d="M14 13l5 5"/></svg><input id="repo" aria-label="GitHub repository" placeholder="owner/repo or github.com/…" required><button id="go">Explore ↗</button></form>
+<div class="row"><button id="lang">中文</button><a href="https://github.com/sorenxuheng/repoverse" target="_blank" rel="noopener">GitHub ↗</a></div>
+</nav>
+<div id="info"><small id="owner"></small><h1></h1><div id="stats"></div></div>
+<div id="tools"><button id="files"></button><button id="history"></button><button id="spin"></button><button id="out">−</button><button id="in">+</button><button id="reset">◎</button></div>
+<footer><div id="legend"></div><span id="help"></span></footer>
+<aside hidden><div class="row"><small id="label"></small><button id="close" aria-label="Close">✕</button></div><h2></h2><div id="detail"></div><input id="filter" placeholder="Filter files…" hidden><div id="list"></div></aside>
+<div hidden id="tip"></div><div hidden id="toast" role="status"></div>
+<script>
+'use strict'
+const sample=/*SNAPSHOT*/null
+const $=s=>document.querySelector(s), canvas=$('canvas'), ctx=canvas.getContext('2d')
+let W,H,bg,stars=[],nodes=[],groups=[],hits=[],data,cn=navigator.language.startsWith('zh'),view='',picked,turn=0,tilt=.52,zoom=1,auto=false,drag,hover,dirty=true
+const t=(en,zh)=>cn?zh:en
+function rand(seed){
+ return ()=>{seed=Math.imul(1664525,seed)+1013904223|0;return (seed>>>0)/4294967296}
+}
+const rng=rand(42), table=Float32Array.from({length:65536},rng)
+function noise(x,y){
+ const i=Math.floor(x),j=Math.floor(y),at=(a,b)=>table[(a&255)+((b&255)<<8)]
+ let u=x-i,v=y-j;u*=u*(3-2*u);v*=v*(3-2*v)
+ return (1-v)*(at(i,j)*(1-u)+at(i+1,j)*u)+v*(at(i,j+1)*(1-u)+at(i+1,j+1)*u)
+}
+function cloud(x,y){
+ let f=0
+ for(let a=.52;a>.015;a*=.51,x=x*2.09+4,y=y*2.09+7)f+=a*noise(x,y)
+ return f
+}
+function layer(w,h){let c=document.createElement('canvas');c.width=w;c.height=h;return c}
+function sky(){
+ bg=layer(Math.ceil(W/2),Math.ceil(H/2))
+ const c=bg.getContext('2d'),im=c.createImageData(bg.width,bg.height)
+ for(let j=0,k=0;j<bg.height;j++)for(let i=0;i<bg.width;i++){
+   const x=i/bg.width,y=j/bg.height,a=cloud(x*5+7,y*4),b=cloud(x*12+a*4,10+y*10)
+   const lane=y-.93+.85*x+.45*(a-.55)+.12*Math.sin(x*6)
+   const s=Math.exp(-lane*lane*19)*Math.pow(b,3)*2.4,m=.5+.5*Math.cos(9*x+3*a)
+   im.data[k++]=3+s*(26+80*m)+a*5; im.data[k++]=5+s*38+a*6; im.data[k++]=14+s*137+a*11; im.data[k++]=255
+ }
+ c.putImageData(im,0,0)
+ const r=rand(123)
+ stars=Array.from({length:Math.round(W*H/215)},()=>[r()*W,r()*H,r(),r()])
+}
+function glow(x,y,r,color,power){
+ const g=ctx.createRadialGradient(x,y,0,x,y,r)
+ g.addColorStop(0,color);g.addColorStop(1,color+'00')
+ ctx.globalAlpha=power;ctx.fillStyle=g;ctx.fillRect(x-r,y-r,2*r,2*r);ctx.globalAlpha=1
+}
+const palette={Python:'#61bdff',HTML:'#ff9c68',Markdown:'#b89afa',JavaScript:'#f9d76d',TypeScript:'#6f95ff',CSS:'#ec92fc',JSON:'#68e2bc',Media:'#ff84ac',Other:'#98bbce',Rust:'#ed8055',Go:'#45d9ed',Java:'#ffbe62'}
+const kind=p=>({py:'Python',html:'HTML',md:'Markdown',js:'JavaScript',jsx:'JavaScript',mjs:'JavaScript',ts:'TypeScript',tsx:'TypeScript',css:'CSS',json:'JSON',png:'Media',jpg:'Media',pdf:'Media',svg:'Media',rs:'Rust',go:'Go',java:'Java'})[p.split('.').pop().toLowerCase()]||'Other'
+const textures=new Map()
+function planet(color,seed){
+ const key=color+seed%4
+ if(textures.has(key))return textures.get(key)
+ const c=layer(160,160),g=c.getContext('2d'),im=g.createImageData(160,160)
+ const rgb=color.match(/\w\w/g).map(s=>parseInt(s,16))
+ for(let j=0,k=0;j<160;j++)for(let i=0;i<160;i++,k+=4){
+   const x=(i-80)/79,y=(j-80)/79,z=Math.sqrt(1-x*x-y*y)
+   if(!z)continue
+   const a=cloud(8+x*3+seed%4,4+y*4+z),b=cloud(6+x*2,8+y*16+a*3)
+   const light=Math.max(.015,-x*.64-y*.51+z*.56),rim=(1-z)**3
+   const f=(.48+b*.96+.13*Math.cos(y*35+a*10))*light
+   for(let n=0;n<3;n++)im.data[k+n]=rgb[n]*(f+.08+rim*.62)+light**7*60+(n+1)*4
+   im.data[k+3]=255
+ }
+ g.putImageData(im,0,0);textures.set(key,c);return c
+}
+const tau=Math.PI*2
+function resize(){
+ W=innerWidth;H=innerHeight
+ const d=Math.min(devicePixelRatio,2)
+ canvas.width=W*d;canvas.height=H*d;canvas.style.width=W+'px';canvas.style.height=H+'px'
+ ctx.setTransform(d,0,0,d,0,0);sky();dirty=true
+}
+function layout(record){
+ data=record
+ const dirs=new Map()
+ for(const f of data.files){
+   const dir=f.path.includes('/')?f.path.split('/')[0]:'/'
+   if(!dirs.has(dir))dirs.set(dir,[])
+   dirs.get(dir).push(f)
+ }
+ groups=[...dirs].sort((a,b)=>b[1].length-a[1].length).slice(0,80)
+ nodes=[]
+ for(let i=0;nodes.length<650;i++){
+   let added=false
+   groups.forEach(([dir,files],j)=>{
+     const f=files[i]
+     if(!f||nodes.length>=650)return
+     added=true
+     nodes.push({f,dir,angle:(j+.12)*tau/groups.length+i*2.4/Math.sqrt(groups.length),
+       r:.37+.66*((i*.57+j*.36+.17)%1),color:palette[kind(f.path)],id:nodes.length})
+   })
+   if(!added)break
+ }
+ // Keep small maps legible by separating angular positions.
+ if(nodes.length<=24)nodes.forEach((n,i)=>{
+    n.angle=.27+tau*i/nodes.length;n.r=[.79,.52,.94,.66,.87,.53,1,.67,.95,.57,.83][i%11]
+ })
+ picked=null;hover=null;closePanel();reset();labels()
+}
+function reset(){zoom=1;tilt=.56;turn=0;dirty=true}
+function draw(){
+ ctx.drawImage(bg,0,0,W,H)
+ for(const [x,y,v,s] of stars){
+   const X=(x+turn*18*s%W+W)%W,d=.38+v**8*1.45
+   ctx.fillStyle=s>.65?'#daeaff':'#f6f3ff';ctx.globalAlpha=.18+s*.68
+   ctx.fillRect(X,y,d,d)
+   if(v>.994){glow(X,y,8,'#92abff',.5);ctx.fillRect(X-4,y,9,.6);ctx.fillRect(X,y-4,.6,9)}
+ }
+ ctx.globalAlpha=1
+ const mobile=W<760,C=W*.5,D=H*(mobile?.54:.51),R=Math.min(W*.426,H*(mobile?.47:.61))*zoom
+ const pitch=mobile?Math.min(1.25,tilt+.45):tilt
+ function pos(a,r){
+   const z=Math.sin(a)*r*Math.cos(pitch),k=1/(1-z*.21)
+   const x=R*Math.cos(a)*r*k,y=R*Math.sin(a)*r*Math.sin(pitch)*k
+   return {x:C+x*.976+y*.218,y:D+y*.976-x*.218,z,k}
+ }
+ function orbit(r,active){
+   ctx.beginPath()
+   for(let a=0;a<tau+.06;a+=.06){let p=pos(a,r);ctx.lineTo(p.x,p.y)}
+   ctx.strokeStyle=active?'#d0bcffa1':'#b8c5ff32';ctx.lineWidth=active?1.3:.8;ctx.stroke()
+ }
+ for(const r of new Set(nodes.slice(0,16).map(n=>n.r)))orbit(r,false)
+ const active=hover||picked
+ if(active)orbit(active.r,true)
+ hits=nodes.map(n=>({...pos(n.angle+turn,n.r),n})).sort((a,b)=>a.z-b.z)
+ const size=Math.min(1.14,Math.min(W/1000,H/740))*(mobile?1.66:1)*Math.sqrt(zoom)
+ const core=42*size
+ ctx.globalCompositeOperation='lighter'
+ glow(C,D,core*5,'#592aff',.42);glow(C,D,core*2.2,'#aa79ff',.87)
+ ctx.save();ctx.translate(C,D);ctx.rotate(-.22);ctx.scale(1,.055);glow(0,0,core*5,'#b697ff',1);ctx.restore()
+ ctx.globalCompositeOperation='source-over'
+ ctx.beginPath();ctx.arc(C,D,core,0,tau)
+ const sun=ctx.createRadialGradient(C-core*.23,D-core*.35,0,C,D,core)
+ sun.addColorStop(0,'white');sun.addColorStop(.78,'#f6eaff');sun.addColorStop(.94,'#caafff');sun.addColorStop(1,'white')
+ ctx.fillStyle=sun;ctx.fill()
+ const labels=[]
+ for(const p of hits){
+   const {x,y,k,n}=p,on=n===active
+   const r=p.radius=(7+Math.log2(n.f.size+1)*1.28)*k*size*(nodes.length>45&&!on?.29:1)
+   if(on){ctx.beginPath();ctx.arc(x,y,r+7,0,tau);ctx.strokeStyle='#fff';ctx.stroke()}
+   if(r>7)glow(x,y,r*1.8,n.color,.3)
+   ctx.save();ctx.translate(x,y);ctx.rotate(-.36+(n.id%3)*.07)
+   function rings(a){
+     for(let i=0;i<8;i++){
+       ctx.beginPath();ctx.ellipse(0,0,r*(1.48+i*.075),r*(.31+i*.016),0,a,a+Math.PI)
+       ctx.strokeStyle=n.color+(i===5?'28':'ae');ctx.lineWidth=r*.037;ctx.stroke()
+     }
+   }
+   const ring=n.id%5===0&&r>9
+   if(ring)rings(Math.PI)
+   if(r>7)ctx.drawImage(planet(n.color,n.id),-r,-r,2*r,2*r)
+   else{ctx.fillStyle=n.color;ctx.beginPath();ctx.arc(0,0,r,0,tau);ctx.fill()}
+   if(ring)rings(0)
+   ctx.restore()
+   if(on||n.id<(mobile?6:17))labels.push(p)
+ }
+ if(picked){
+   const p=hits.find(p=>p.n===picked)
+   if(p){
+     ctx.strokeStyle='#83ffe2';ctx.setLineDash([4,5])
+     for(const q of hits)if(picked.links?.includes(q.n.f.path)){
+       ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.quadraticCurveTo(C,D,q.x,q.y);ctx.stroke()
+     }
+     ctx.setLineDash([])
+     picked.f.symbols?.slice(0,12).forEach((s,i)=>{
+       const a=tau*i/Math.min(12,picked.f.symbols.length)
+       ctx.fillStyle='white';ctx.beginPath();ctx.arc(p.x+(p.radius+17)*Math.cos(a),p.y+(p.radius+17)*Math.sin(a),2.6,0,tau);ctx.fill()
+     })
+   }
+ }
+ ctx.font=(mobile?'11':'13')+'px Consolas,monospace';ctx.textAlign='center'
+ const boxes=[]
+ for(const {x,y,radius,n} of labels.sort((a,b)=>Number(b.n===active)-Number(a.n===active))){
+   let name=n.f.path.split('/').pop()
+   if(name.length>23)name=name.slice(0,18)+'…'+name.slice(-4)
+   const w=ctx.measureText(name).width/2+6,Y=y+radius+21
+   if(x<w||x>W-w||Y>H-45||boxes.some(b=>Math.abs(x-b.x)<w+b.w&&Math.abs(Y-b.Y)<19))continue
+   boxes.push({x,Y,w});ctx.fillStyle=n===active?'#fff':'#d6daef';ctx.shadowColor='#000';ctx.shadowBlur=5;ctx.fillText(name,x,Y);ctx.shadowBlur=0
+ }
+}
+function loop(){if(auto&&!drag&&!hover&&!view){turn+=.0015;dirty=true}if(dirty){draw();dirty=false}requestAnimationFrame(loop)}
+function scale(f){zoom=Math.max(.35,Math.min(4,zoom*f));dirty=true}
+function target(e){return hits.findLast(p=>Math.hypot(e.clientX-p.x,e.clientY-p.y)<Math.max(11,p.radius+4))?.n}
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,turn,tilt};$('#tip').hidden=true}
+canvas.onpointermove=e=>{
+ if(drag){
+   turn=drag.turn+(e.clientX-drag.x)*.006;tilt=Math.max(.12,Math.min(1.49,drag.tilt+(e.clientY-drag.y)*.004))
+   hover=null;dirty=true;return
+ }
+ hover=target(e);dirty=true;canvas.style.cursor=hover?'pointer':'grab'
+ const el=$('#tip');el.hidden=!hover
+ if(hover){el.textContent=hover.f.path;el.style.left=Math.min(W-270,e.clientX+12)+'px';el.style.top=e.clientY+18+'px'}
+}
+canvas.onpointerup=e=>{
+ if(drag&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5){
+   const n=target(e);if(n)inspect(n);else closePanel()
+ }
+ drag=null
+}
+canvas.onpointercancel=()=>drag=null
+canvas.onpointerleave=()=>{hover=null;$('#tip').hidden=true;dirty=true}
+canvas.onwheel=e=>{e.preventDefault();scale(Math.exp(-e.deltaY*.001))}
+$('#in').onclick=()=>scale(1.25);$('#out').onclick=()=>scale(.8)
+$('#reset').onclick=()=>{closePanel();reset()}
+$('#spin').onclick=()=>{auto=!auto;labels()}
+function labels(){
+ $('#lang').textContent=cn?'EN':'中文'
+ $('#go').textContent=t('Explore','探索')+' ↗'
+ $('#files').textContent=t('Files','文件')
+ $('#history').textContent=t('History','历史')
+ $('#history').hidden=!data.remote
+ $('#spin').textContent=auto?t('Ⅱ Pause','Ⅱ 暂停'):t('▷ Orbit','▷ 公转')
+ $('#reset').title=t('Reset view','重置视角')
+ $('#owner').textContent=(data.remote||data.example?data.name.split('/')[0]:'LOCAL')+'   /   '+data.sha.slice(0,7)
+ $('h1').textContent=data.name.split('/').pop()
+ $('#stats').textContent=data.files.length.toLocaleString()+t(' files',' 个文件')+'   ·   '+new Set(data.files.map(f=>kind(f.path))).size+t(' types',' 种类型')+(data.truncated?t(' · partial tree',' · 部分目录'):'')+(nodes.length<data.files.length?t(' · showing ',' · 显示 ')+nodes.length:'')
+ $('#help').textContent=t('Drag to rotate   /   Scroll to zoom   /   Click to inspect','拖动旋转   /   滚轮缩放   /   点击查看')
+ $('#legend').replaceChildren()
+ const counts=new Map()
+ for(const f of data.files){const k=kind(f.path);counts.set(k,(counts.get(k)||0)+1)}
+ for(const [k] of [...counts].sort((a,b)=>b[1]-a[1]).slice(0,innerWidth<760?3:6)){
+   const el=document.createElement('span'),dot=document.createElement('i')
+   dot.style.background=palette[k];el.append(dot,k);$('#legend').append(el)
+ }
+}
+let timer,requestId=0,cache=new Map()
+function notice(msg){
+ clearTimeout(timer);$('#toast').textContent=msg;$('#toast').hidden=!msg
+ timer=setTimeout(()=>$('#toast').hidden=true,5500)
+}
+function closePanel(){
+ view='';picked=null;hover=null;$('#tip').hidden=true;$('aside').hidden=true;dirty=true
+}
+function panel(type,title){
+ view=type;$('aside').hidden=false;$('aside').scrollTop=0
+ $('#label').textContent=type==='files'?t('FILE INDEX','文件索引'):type==='history'?t('RECENT COMMITS','最近提交'):t('FILE INSPECTOR','文件详情')
+ $('h2').textContent=title;$('#detail').replaceChildren();$('#list').replaceChildren();$('#filter').hidden=type!=='files'
+}
+function row(name,action){
+ const b=document.createElement('button');b.textContent=name;b.onclick=action;$('#list').append(b)
+}
+function index(){
+ panel('files',data.name)
+ const input=$('#filter');input.value='';input.placeholder=t('Filter path…','搜索路径…')
+ input.oninput=()=>{
+   const a=data.files.filter(f=>f.path.toLowerCase().includes(input.value.toLowerCase()))
+   $('#detail').textContent=Math.min(a.length,200)+' / '+a.length
+   $('#list').replaceChildren()
+   for(const f of a.slice(0,200))row(f.path,()=>{
+     let n=nodes.find(n=>n.f===f)
+     if(!n){n={f,id:nodes.length,color:palette[kind(f.path)],angle:0,r:.6};nodes.push(n)}
+     turn=Math.PI-n.angle;zoom=1;inspect(n)
+   })
+ }
+ input.oninput();input.focus()
+}
+function resolveImports(f){
+ const paths=new Set(data.files.map(a=>a.path)),found=new Set()
+ for(const imp of f.imports||[]){
+   const py=f.path.endsWith('.py')
+   const path=py&&!imp.startsWith('.')?[]:f.path.split('/').slice(0,-1)
+   const parts=py?imp.replace(/^\./,'').split('.'):imp.split('/')
+   for(const s of parts){if(s==='..')path.pop();else if(s&&s!=='.')path.push(s)}
+   const base=path.join('/')
+   for(const ext of ['', '.py','/__init__.py','.js','.ts','.tsx','.jsx','/index.js','/index.ts']){
+     if(paths.has(base+ext)){found.add(base+ext);break}
+   }
+ }
+ return [...found]
+}
+async function inspect(n){
+ picked=n;dirty=true;hover=null;$('#tip').hidden=true
+ const f=n.f,project=data
+ panel('file',f.path.split('/').pop())
+ const d=$('#detail')
+ d.textContent=f.path+'\n'+kind(f.path)+'  ·  '+f.size.toLocaleString()+' bytes\n'
+ if(data.remote||data.example){
+   let a=document.createElement('a')
+   a.href='https://github.com/'+data.name+'/blob/'+data.sha+'/'+f.path.split('/').map(encodeURIComponent).join('/')
+   a.textContent=t('View source','查看源文件')+' ↗';a.target='_blank';a.rel='noopener';d.append(a,'\n')
+ }
+ if(data.remote&&f.size<=150000&&!f.symbols&&/\.(py|[jt]sx?|mjs)$/.test(f.path)){
+   try{
+     const blob=await api(data.name+'/git/blobs/'+f.sha)
+     const src=new TextDecoder().decode(Uint8Array.from(atob(blob.content),x=>x.charCodeAt(0)))
+     f.symbols=[...new Set([...src.matchAll(/^\s*(?:export\s+)?(?:async\s+)?(?:function|class|def)\s+([\w$]+)/gm)].map(m=>m[1]))].slice(0,60)
+     f.imports=[...src.matchAll(f.path.endsWith('.py')?/^\s*(?:from\s+|import\s+)([\w.]+)/gm:/(?:from\s*|import\s*|require\s*\(\s*)["'](\.[^"']+)/g)].map(m=>m[1])
+   }catch(err){notice(err.message)}
+ }
+ if(view!=='file'||picked!==n||project!==data)return
+ n.links=resolveImports(f);dirty=true
+ if(f.symbols?.length)d.append(t('Declarations','声明')+' · '+f.symbols.length+'\n'+f.symbols.join('  ·  ')+'\n\n')
+ if(n.links.length)d.append(t('Likely local imports','可能的本地依赖')+'\n'+n.links.join('\n')+'\n')
+ row(t('← All files','← 全部文件'),index)
+}
+async function api(path){
+ const res=await fetch('https://api.github.com/repos/'+path,{signal:AbortSignal.timeout(20000),credentials:'omit'})
+ if(!res.ok)throw Error(res.status===403||res.status===429?t('GitHub access limited. Retry later.','GitHub 限流，请稍后重试'):t('GitHub request failed','GitHub 请求失败')+' · '+res.status)
+ return res.json()
+}
+function parseName(value){
+ const name=value.trim().replace(/^https?:\/\/(www\.)?github\.com\//i,'').replace(/\/$/,'').replace(/\.git$/,'')
+ if(!/^[\w-]+\/[\w.-]+$/.test(name)||/\/\.{1,2}$/.test(name))throw Error(t('Enter owner/repo','请输入 用户名/仓库名'))
+ return name
+}
+async function load(name,sha){
+ const id=++requestId
+ notice(t('Mapping repository…','正在读取仓库…'))
+ try{
+   let commits=cache.get(name)
+   if(!sha||!commits){
+     commits=await api(name+'/commits?per_page=20')
+     if(!commits.length)throw Error('Empty repository')
+     cache.set(name,commits)
+   }
+   sha=sha||commits[0].sha
+   const tree=await api(name+'/git/trees/'+sha+'?recursive=1')
+   if(id!==requestId)return
+   const files=tree.tree.filter(f=>f.type==='blob')
+   if(!files.length)throw Error(t('No files found','未找到文件'))
+   layout({name,sha,files,remote:true,truncated:tree.truncated})
+   $('#repo').value=name;notice('')
+ }catch(e){if(id===requestId)notice(e.message)}
+}
+function historyPanel(){
+ panel('history',data.name)
+ for(const c of cache.get(data.name)){
+   row((c.sha===data.sha?'● ':'')+c.sha.slice(0,7)+' · '+c.commit.author.date.slice(0,10)+'\n'+c.commit.message.split('\n')[0].slice(0,90),()=>load(data.name,c.sha))
+ }
+}
+$('#lang').onclick=()=>{cn=!cn;labels();if(view==='files')index();else if(view==='history')historyPanel();else if(picked)inspect(picked)}
+$('#files').onclick=index;$('#close').onclick=closePanel;$('#history').onclick=historyPanel
+$('form').onsubmit=e=>{e.preventDefault();try{load(parseName($('#repo').value))}catch(err){notice(err.message)}}
+onkeydown=e=>{if(e.key==='Escape')closePanel()}
+onresize=()=>{resize();labels()}
+resize()
+if(sample.name==='sorenxuheng/tracefold'){sample.example=true;$('#repo').value=sample.name}
+layout(sample);loop()
+</script>
+</html>

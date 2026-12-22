@@ -6,11 +6,11 @@ import re
 import subprocess
 
 
-def snapshot(root, name=None):
+def snapshot(root, name=None, rev="HEAD"):
     def git(*args):
         return subprocess.check_output(["git", "-C", str(root), *args])
 
-    sha = git("rev-parse", "HEAD").decode().strip()
+    sha = git("rev-parse", rev).decode().strip()
     files = []
     for row in git("ls-tree", "-rlz", sha).split(b"\0"):
         if not row:
@@ -34,8 +34,22 @@ def snapshot(root, name=None):
     return dict(name=name or Path(root).resolve().name, sha=sha, files=files)
 
 
-def export(root, output, name=None):
-    data = snapshot(root, name)
+def export(root, output, name=None, history=1, tour=None):
+    if not 1 <= history <= 20:
+        raise ValueError("Choose 1–20 revisions")
+    revisions = subprocess.check_output(
+        ["git", "-C", str(root), "rev-list", f"--max-count={history}", "HEAD"]
+    ).decode().splitlines()
+    data = snapshot(root, name, revisions[0])
+    data["older"] = [snapshot(root, name, rev) for rev in revisions[1:]]
+    if tour:
+        notes = json.loads(Path(tour).read_text(encoding="utf8"))
+        paths = {item["path"] for item in data["files"]}
+        if not isinstance(notes, dict) or not all(
+            key in paths and isinstance(value, str) for key, value in notes.items()
+        ):
+            raise ValueError("Map tracked file paths to plain text notes")
+        data["tour"] = notes
     template = Path(__file__).resolve().parents[1] / "assets" / "map.html"
     payload = json.dumps(data, ensure_ascii=True).replace("<", r"\u003c")
     with Path(output).open("x", encoding="utf8") as f:
@@ -47,5 +61,7 @@ if __name__ == "__main__":
     cli.add_argument("repo", type=Path)
     cli.add_argument("output", type=Path)
     cli.add_argument("--name")
+    cli.add_argument("--history", type=int, default=1)
+    cli.add_argument("--tour", type=Path)
     args = cli.parse_args()
-    export(args.repo, args.output, args.name)
+    export(args.repo, args.output, args.name, args.history, args.tour)

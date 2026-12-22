@@ -45,7 +45,7 @@ h2{margin:8px 0}
 @media(max-width:760px){
 nav{flex-wrap:wrap;padding:10px 4vw;gap:8px}form{order:3;width:100%}
 #info{top:128px;left:4vw;max-width:90vw}aside{top:118px;bottom:10px}
-#tools{bottom:54px}#tools button{padding:10px 9px;font-size:12px}
+#tools{bottom:54px}#tools button{padding:10px 7px;font-size:12px}
 footer{padding:9px 4vw}footer>span{display:none}#legend{gap:9px;white-space:nowrap}
 .brand{font-size:19px}nav a,nav button{padding:7px 10px}
 }
@@ -57,7 +57,7 @@ footer{padding:9px 4vw}footer>span{display:none}#legend{gap:9px;white-space:nowr
 <div class="row"><button id="lang">中文</button><a href="https://github.com/sorenxuheng/repoverse" target="_blank" rel="noopener">GitHub ↗</a></div>
 </nav>
 <div id="info"><small id="owner"></small><h1></h1><div id="stats"></div></div>
-<div id="tools"><button id="files"></button><button id="history"></button><button id="spin"></button><button id="out">−</button><button id="in">+</button><button id="reset">◎</button></div>
+<div id="tools"><button id="tour" hidden></button><button id="files"></button><button id="history"></button><button id="spin"></button><button id="out">−</button><button id="in">+</button><button id="reset">◎</button></div>
 <footer><div id="legend"></div><span id="help"></span></footer>
 <aside hidden><div class="row"><small id="label"></small><button id="close" aria-label="Close">✕</button></div><h2></h2><div id="detail"></div><input id="filter" placeholder="Filter files…" hidden><div id="list"></div></aside>
 <div hidden id="tip"></div><div hidden id="toast" role="status"></div>
@@ -101,7 +101,8 @@ function glow(x,y,r,color,power){
  ctx.globalAlpha=power;ctx.fillStyle=g;ctx.fillRect(x-r,y-r,2*r,2*r);ctx.globalAlpha=1
 }
 const palette={Python:'#61bdff',HTML:'#ff9c68',Markdown:'#b89afa',JavaScript:'#f9d76d',TypeScript:'#6f95ff',CSS:'#ec92fc',JSON:'#68e2bc',Media:'#ff84ac',Other:'#98bbce',Rust:'#ed8055',Go:'#45d9ed',Java:'#ffbe62'}
-const kind=p=>({py:'Python',html:'HTML',md:'Markdown',js:'JavaScript',jsx:'JavaScript',mjs:'JavaScript',ts:'TypeScript',tsx:'TypeScript',css:'CSS',json:'JSON',png:'Media',jpg:'Media',pdf:'Media',svg:'Media',rs:'Rust',go:'Go',java:'Java'})[p.split('.').pop().toLowerCase()]||'Other'
+const kinds=new Map(Object.entries({py:'Python',html:'HTML',md:'Markdown',js:'JavaScript',jsx:'JavaScript',mjs:'JavaScript',ts:'TypeScript',tsx:'TypeScript',css:'CSS',json:'JSON',png:'Media',jpg:'Media',pdf:'Media',svg:'Media',rs:'Rust',go:'Go',java:'Java'}))
+const kind=p=>kinds.get(p.split('.').pop().toLowerCase())||'Other'
 const textures=new Map()
 function planet(color,seed){
  const key=color+seed%4
@@ -263,8 +264,10 @@ function labels(){
  $('#lang').textContent=cn?'EN':'中文'
  $('#go').textContent=t('Explore','探索')+' ↗'
  $('#files').textContent=t('Files','文件')
- $('#history').textContent=t('History','历史')
- $('#history').hidden=!data.remote
+ $('#history').textContent=t('Versions','版本')
+ $('#history').hidden=!data.remote&&!sample.older?.length
+ $('#tour').hidden=!data.tour
+ $('#tour').textContent=t('Tour','导览')
  $('#spin').textContent=auto?t('Ⅱ Pause','Ⅱ 暂停'):t('▷ Orbit','▷ 公转')
  $('#reset').title=t('Reset view','重置视角')
  $('#owner').textContent=(data.remote||data.example?data.name.split('/')[0]:'LOCAL')+'   /   '+data.sha.slice(0,7)
@@ -289,12 +292,26 @@ function closePanel(){
 }
 function panel(type,title){
  view=type;$('aside').hidden=false;$('aside').scrollTop=0
- $('#label').textContent=type==='files'?t('FILE INDEX','文件索引'):type==='history'?t('RECENT COMMITS','最近提交'):t('FILE INSPECTOR','文件详情')
+ $('#label').textContent=type==='files'?t('FILE INDEX','文件索引'):type==='history'?t('SNAPSHOTS','版本快照'):t('FILE INSPECTOR','文件详情')
  $('h2').textContent=title;$('#detail').replaceChildren();$('#list').replaceChildren();$('#filter').hidden=type!=='files'
 }
 function row(name,action){
  const b=document.createElement('button');b.textContent=name;b.onclick=action;$('#list').append(b)
 }
+function focusFile(f){
+ let n=nodes.find(n=>n.f===f)
+ if(!n){n={f,id:nodes.length,color:palette[kind(f.path)],angle:0,r:.6};nodes.push(n)}
+ turn=Math.PI-n.angle;zoom=1;inspect(n)
+}
+function tour(){
+ panel('tour',t('Guided tour','星际导览'))
+ let i=0
+ for(const [path,note] of Object.entries(data.tour)){
+   const f=data.files.find(a=>a.path===path)
+   if(f)row(++i+'  /  '+path,()=>focusFile(f))
+ }
+}
+$('#tour').onclick=tour
 function index(){
  panel('files',data.name)
  const input=$('#filter');input.value='';input.placeholder=t('Filter path…','搜索路径…')
@@ -302,11 +319,7 @@ function index(){
    const a=data.files.filter(f=>f.path.toLowerCase().includes(input.value.toLowerCase()))
    $('#detail').textContent=Math.min(a.length,200)+' / '+a.length
    $('#list').replaceChildren()
-   for(const f of a.slice(0,200))row(f.path,()=>{
-     let n=nodes.find(n=>n.f===f)
-     if(!n){n={f,id:nodes.length,color:palette[kind(f.path)],angle:0,r:.6};nodes.push(n)}
-     turn=Math.PI-n.angle;zoom=1;inspect(n)
-   })
+   for(const f of a.slice(0,200))row(f.path,()=>focusFile(f))
  }
  input.oninput();input.focus()
 }
@@ -330,6 +343,11 @@ async function inspect(n){
  panel('file',f.path.split('/').pop())
  const d=$('#detail')
  d.textContent=f.path+'\n'+kind(f.path)+'  ·  '+f.size.toLocaleString()+' bytes\n'
+ if(data.tour&&Object.hasOwn(data.tour,f.path)){
+   const note=data.tour[f.path]
+   d.append('\n'+(typeof note==='string'?note:t(note.en,note.zh))+'\n')
+   row(t('← Tour','← 返回导览'),tour)
+ }
  if(data.remote||data.example){
    let a=document.createElement('a')
    a.href='https://github.com/'+data.name+'/blob/'+data.sha+'/'+f.path.split('/').map(encodeURIComponent).join('/')
@@ -380,17 +398,25 @@ async function load(name,sha){
 }
 function historyPanel(){
  panel('history',data.name)
+ if(sample.older?.length){
+   for(const version of [sample,...sample.older]){
+     row(version.name+' · '+version.sha.slice(0,7)+' · '+version.files.length+t(' files',' 个文件'),()=>{
+       requestId++;layout(version);$('#repo').value=version.example?version.name:''
+     })
+   }
+ }
+ if(!data.remote)return
  for(const c of cache.get(data.name)){
    row((c.sha===data.sha?'● ':'')+c.sha.slice(0,7)+' · '+c.commit.author.date.slice(0,10)+'\n'+c.commit.message.split('\n')[0].slice(0,90),()=>load(data.name,c.sha))
  }
 }
-$('#lang').onclick=()=>{cn=!cn;labels();if(view==='files')index();else if(view==='history')historyPanel();else if(picked)inspect(picked)}
+$('#lang').onclick=()=>{cn=!cn;labels();if(view==='files')index();else if(view==='history')historyPanel();else if(view==='tour')tour();else if(picked)inspect(picked)}
 $('#files').onclick=index;$('#close').onclick=closePanel;$('#history').onclick=historyPanel
 $('form').onsubmit=e=>{e.preventDefault();try{load(parseName($('#repo').value))}catch(err){notice(err.message)}}
 onkeydown=e=>{if(e.key==='Escape')closePanel()}
 onresize=()=>{resize();labels()}
 resize()
-if(sample.name==='sorenxuheng/tracefold'){sample.example=true;$('#repo').value=sample.name}
+if(sample.example){sample.example=true;$('#repo').value=sample.name}
 layout(sample);loop()
 </script>
 </html>

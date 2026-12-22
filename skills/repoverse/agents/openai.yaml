@@ -1,0 +1,4 @@
+interface:
+  display_name: "RepoVerse"
+  short_description: "Explore Git projects as interactive 3D star maps"
+  default_prompt: "Use $repoverse to map this repository and explain its structure."
